@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kiro Animated Wallpaper — AWS Reference Architectures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Caveat:wght@700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #f4f1e9;
+    --ink: #2b2b2b;
+    --violet: #7c3aed;
+    --violet-soft: #a78bfa;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
+  body {
+    font-family: 'Kalam', cursive;
+    color: var(--ink);
+    /* paper texture: off-white + faint dot grid + subtle vignette */
+    background-color: var(--paper);
+    background-image:
+      radial-gradient(circle at 50% 40%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.04) 100%),
+      radial-gradient(rgba(0,0,0,0.05) 1px, transparent 1px);
+    background-size: 100% 100%, 22px 22px;
+  }
+  #stage { position: fixed; inset: 0; }
+  svg#scene { width: 100%; height: 100%; display: block; }
+
+  /* --- Title --- */
+  .scene-title {
+    font-family: 'Caveat', cursive;
+    font-weight: 700;
+    fill: var(--ink);
+    opacity: 0;
+    transition: opacity .6s ease;
+  }
+  .scene-title.on { opacity: 1; }
+  .aws-mark { font-family: 'Kalam', cursive; font-weight: 700; fill: #232f3e; opacity: 0; transition: opacity .5s; }
+  .aws-mark.on { opacity: 1; }
+
+  /* --- draw-on stroke animation --- */
+  .draw { stroke-dasharray: 100; stroke-dashoffset: 100; }
+  .draw.on { transition: stroke-dashoffset .8s ease; stroke-dashoffset: 0; }
+  .fade { opacity: 0; transition: opacity .5s ease; }
+  .fade.on { opacity: 1; }
+  .pop { transform-box: fill-box; transform-origin: center; animation: pop .5s cubic-bezier(.34,1.56,.5,1); }
+  @keyframes pop { 0%{ transform: scale(.7) } 60%{ transform: scale(1.08) } 100%{ transform: scale(1) } }
+
+  .node-label { font-family:'Kalam',cursive; font-weight:700; font-size:20px; fill: var(--ink); text-anchor: middle; }
+  .node-sub   { font-family:'Kalam',cursive; font-weight:400; font-size:14px; fill:#666; text-anchor: middle; }
+  .node-mono  { font-family:'Kalam',cursive; font-weight:700; text-anchor: middle; dominant-baseline: central; }
+  .group-label{ font-family:'Caveat',cursive; font-weight:700; font-size:26px; text-anchor: start; }
+  .arrow-label{ font-family:'Kalam',cursive; font-weight:400; font-size:14px; fill:#555; text-anchor: middle; }
+
+  /* --- caption / narration bar --- */
+  #hud {
+    position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px;
+    max-width: 78vw;
+  }
+  #hud .bubble {
+    background: rgba(30,27,42,0.92);
+    color: #f4f1e9;
+    border: 1px solid rgba(167,139,250,0.5);
+    border-radius: 16px;
+    padding: 14px 20px;
+    font-size: 22px; line-height: 1.35;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    min-height: 30px;
+    backdrop-filter: blur(4px);
+  }
+  #hud .bubble .caret { color: var(--violet-soft); animation: blink 1s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* corner badge */
+  #badge {
+    position: fixed; right: 26px; bottom: 20px;
+    font-family:'Kalam',cursive; font-size:16px; color:#8a857a; opacity:.8;
+  }
+
+  /* --- Kiro ghost mascot --- */
+  #ghost {
+    position: fixed; width: 96px; height: 114px; left: 0; top: 0;
+    transform: translate(-200px,-200px);
+    transition: transform .9s cubic-bezier(.34,1.25,.4,1);
+    pointer-events: none; z-index: 20;
+    filter: drop-shadow(0 6px 10px rgba(0,0,0,.18)) drop-shadow(0 0 18px rgba(124,58,237,.25));
+  }
+  #ghost .float { position: relative; width: 100%; height: 100%; animation: bob 2.4s ease-in-out infinite; }
+  #ghost img { width: 100%; height: 100%; display: block; }
+  #ghost img.zap { animation: zap .5s ease; }
+  #ghost .spark {
+    position: absolute; left: 3px; bottom: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: radial-gradient(circle, #f5f3ff 0%, #a78bfa 45%, rgba(124,58,237,0) 72%);
+    opacity: 0; pointer-events: none;
+  }
+  #ghost .spark.on { animation: sparkPulse .6s ease; }
+  @keyframes bob { 0%,100%{ transform: translateY(0) } 50%{ transform: translateY(-8px) } }
+  @keyframes zap { 0%{ transform: scale(1) rotate(0) } 35%{ transform: scale(1.14) rotate(-5deg) } 100%{ transform: scale(1) rotate(0) } }
+  @keyframes sparkPulse { 0%{ opacity:0; transform: scale(.3) } 40%{ opacity:1; transform: scale(1.15) } 100%{ opacity:0; transform: scale(.6) } }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <svg id="scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <!-- hand-drawn wobble -->
+        <filter id="sketch" x="-5%" y="-5%" width="110%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="7" result="n"/>
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+        <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+          <feGaussianBlur stdDeviation="3" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto">
+          <path d="M0,0 L7,3 L0,6" fill="none" stroke="#444" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="arrowhead-v" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto">
+          <path d="M0,0 L7,3 L0,6" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+
+      <text id="titleText" class="scene-title" x="800" y="96" text-anchor="middle" font-size="60"></text>
+      <g id="layer-groups"></g>
+      <g id="layer-arrows"></g>
+      <g id="layer-nodes"></g>
+      <g id="layer-flow"></g>
+    </svg>
+  </div>
+
+  <div id="hud">
+    <div class="bubble"><span id="cap"></span><span class="caret">▍</span></div>
+  </div>
+  <div id="badge">construído ao vivo por Kiro 👻</div>
+
+  <!-- Kiro ghost (cropped from the official Kiro logo) -->
+  <div id="ghost"><div class="float"><img src="assets/kiro-ghost.png" alt="Kiro" /><span class="spark"></span></div></div>
+
+<script>
+/* =========================================================================
+   Kiro Animated Wallpaper — self-drawing AWS reference architecture engine
+   ========================================================================= */
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const scene   = document.getElementById('scene');
+const gGroups = document.getElementById('layer-groups');
+const gArrows = document.getElementById('layer-arrows');
+const gNodes  = document.getElementById('layer-nodes');
+const gFlow   = document.getElementById('layer-flow');
+const titleEl = document.getElementById('titleText');
+const capEl   = document.getElementById('cap');
+const ghost   = document.getElementById('ghost');
+
+const nodes = {};            // id -> {x,y,w,h,cx,cy}  (positions in viewBox space)
+const arrowPaths = [];       // arrow <path> elements of the current scene (for data-flow pulses)
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* map viewBox coords -> screen pixels (for moving the HTML ghost element) */
+function vbToScreen(x, y) {
+  const r = scene.getBoundingClientRect();
+  const vb = scene.viewBox.baseVal;
+  const scale = Math.min(r.width / vb.width, r.height / vb.height); // meet
+  const ox = r.left + (r.width  - vb.width  * scale) / 2;
+  const oy = r.top  + (r.height - vb.height * scale) / 2;
+  return { px: ox + x * scale, py: oy + y * scale };
+}
+function moveGhostTo(x, y) {
+  const { px, py } = vbToScreen(x, y);
+  ghost.style.transform = `translate(${px - 48}px, ${py - 122}px)`;
+}
+
+/* Kiro "draws": quick squash/tilt + violet spark at its tail */
+function ghostZap() {
+  const img = ghost.querySelector('img');
+  const sp  = ghost.querySelector('.spark');
+  if (img) { img.classList.remove('zap'); void img.offsetWidth; img.classList.add('zap'); }
+  if (sp)  { sp.classList.remove('on');  void sp.offsetWidth;  sp.classList.add('on'); }
+}
+
+/* send glowing dot(s) traveling along an arrow path -> "data flowing" */
+function flow(pathEl, color = '#8C4FFF', count = 1) {
+  if (!pathEl) return;
+  let len; try { len = pathEl.getTotalLength(); } catch (e) { return; }
+  for (let k = 0; k < count; k++) {
+    const dot = document.createElementNS(SVGNS, 'circle');
+    dot.setAttribute('r', 5.5); dot.setAttribute('fill', color);
+    dot.setAttribute('filter', 'url(#glow)'); dot.setAttribute('opacity', '0');
+    gFlow.appendChild(dot);
+    const dur = 950, start = performance.now() + k * 260;
+    function step(now) {
+      const t = (now - start) / dur;
+      if (t < 0) { requestAnimationFrame(step); return; }
+      if (t >= 1) { dot.remove(); return; }
+      const p = pathEl.getPointAtLength(t * len);
+      dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+      dot.setAttribute('opacity', t < 0.12 ? (t/0.12).toFixed(2) : t > 0.85 ? ((1-t)/0.15).toFixed(2) : '1');
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+}
+
+/* end-of-scene: pulse traffic through every connection */
+async function powerOn() {
+  for (let r = 0; r < 2; r++) {
+    arrowPaths.forEach((p, i) => setTimeout(() => flow(p, '#01A88D', 1), i * 90));
+    await sleep(1200);
+  }
+}
+
+/* --- narration: typewriter --- */
+async function say(text, hold = 900) {
+  capEl.textContent = '';
+  for (let i = 0; i < text.length; i++) {
+    capEl.textContent += text[i];
+    await sleep(text[i] === ' ' ? 14 : 28);
+  }
+  await sleep(hold);
+}
+
+const SERVICE_COLORS = {
+  compute:'#ED7100', storage:'#7AA116', database:'#2E27AD', network:'#8C4FFF',
+  security:'#DD344C', integration:'#E7157B', analytics:'#8C4FFF', ml:'#01A88D',
+  mgmt:'#C925D1', user:'#232f3e', edge:'#5b21b6'
+};
+
+/* --- draw a service node (icon tile + labels) --- */
+async function node(id, o) {
+  const S = 96;
+  const x = o.x, y = o.y, cx = x + S/2, cy = y + S/2;
+  nodes[id] = { x, y, w: S, h: S, cx, cy };
+
+  moveGhostTo(cx, y - 6);
+  await sleep(500);
+
+  const g = document.createElementNS(SVGNS, 'g');
+  g.classList.add('pop');
+
+  const img = document.createElementNS(SVGNS, 'image');
+  img.setAttribute('href', o.icon);
+  img.setAttributeNS('http://www.w3.org/1999/xlink', 'href', o.icon);
+  img.setAttribute('x', x); img.setAttribute('y', y);
+  img.setAttribute('width', S); img.setAttribute('height', S);
+  img.setAttribute('class', 'fade');
+  g.appendChild(img);
+
+  const lbl = document.createElementNS(SVGNS, 'text');
+  lbl.setAttribute('x', cx); lbl.setAttribute('y', y + S + 24);
+  lbl.setAttribute('class', 'node-label fade');
+  lbl.textContent = o.label || id;
+  g.appendChild(lbl);
+
+  if (o.sub) {
+    const sub = document.createElementNS(SVGNS, 'text');
+    sub.setAttribute('x', cx); sub.setAttribute('y', y + S + 44);
+    sub.setAttribute('class', 'node-sub fade');
+    sub.textContent = o.sub;
+    g.appendChild(sub);
+  }
+  gNodes.appendChild(g);
+
+  ghostZap();
+  requestAnimationFrame(() => g.querySelectorAll('.fade').forEach(e => e.classList.add('on')));
+  await sleep(560);
+}
+
+/* --- draw a container/group box (VPC, subnet, region ...) --- */
+async function group(id, o) {
+  nodes[id] = { x:o.x, y:o.y, w:o.w, h:o.h, cx:o.x+o.w/2, cy:o.y+o.h/2 };
+  const color = o.color || '#8C4FFF';
+  moveGhostTo(o.x + 30, o.y - 6);
+  await sleep(360);
+
+  const box = document.createElementNS(SVGNS, 'rect');
+  box.setAttribute('x', o.x); box.setAttribute('y', o.y);
+  box.setAttribute('width', o.w); box.setAttribute('height', o.h);
+  box.setAttribute('rx', 18);
+  box.setAttribute('pathLength', 100);
+  box.setAttribute('fill', 'rgba(140,79,255,0.04)');
+  box.setAttribute('stroke', color);
+  box.setAttribute('stroke-width', 2.4);
+  if (o.dashed !== false) box.setAttribute('stroke-dasharray', '10 8');
+  box.setAttribute('class', o.dashed === false ? 'draw' : 'fade');
+  gGroups.appendChild(box);
+  ghostZap();
+
+  if (o.label) {
+    const lbl = document.createElementNS(SVGNS, 'text');
+    lbl.setAttribute('x', o.x + 14); lbl.setAttribute('y', o.y + 30);
+    lbl.setAttribute('class', 'group-label fade');
+    lbl.setAttribute('fill', color);
+    lbl.textContent = o.label;
+    gGroups.appendChild(lbl);
+    requestAnimationFrame(() => { box.classList.add('on'); lbl.classList.add('on'); });
+  } else {
+    requestAnimationFrame(() => box.classList.add('on'));
+  }
+  await sleep(500);
+}
+
+/* --- draw an arrow between two nodes --- */
+async function arrow(fromId, toId, o = {}) {
+  const a = nodes[fromId], b = nodes[toId];
+  if (!a || !b) return;
+  // connect from center-edge to center-edge (simple: use centers, trimmed)
+  const x1 = a.cx, y1 = a.cy, x2 = b.cx, y2 = b.cy;
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const ar = (a.w || 60) / 2 + 12, br = (b.w || 60) / 2 + 16;
+  const sx = x1 + Math.cos(ang) * ar, sy = y1 + Math.sin(ang) * ar;
+  const ex = x2 - Math.cos(ang) * br, ey = y2 - Math.sin(ang) * br;
+  const mx = (sx + ex) / 2, my = (sy + ey) / 2 - (o.bow || 0);
+
+  const p = document.createElementNS(SVGNS, 'path');
+  const d = `M ${sx} ${sy} Q ${mx} ${my} ${ex} ${ey}`;
+  p.setAttribute('d', d);
+  p.setAttribute('fill', 'none');
+  p.setAttribute('stroke', o.color || '#444');
+  p.setAttribute('stroke-width', 2.4);
+  p.setAttribute('stroke-linecap', 'round');
+  p.setAttribute('marker-end', o.color ? 'url(#arrowhead-v)' : 'url(#arrowhead)');
+  const len = Math.hypot(ex - sx, ey - sy) + 30;
+  p.setAttribute('stroke-dasharray', len);
+  p.setAttribute('stroke-dashoffset', len);
+  p.style.transition = 'stroke-dashoffset .7s ease';
+  gArrows.appendChild(p);
+  arrowPaths.push(p);
+  ghostZap();
+  requestAnimationFrame(() => p.setAttribute('stroke-dashoffset', 0));
+  setTimeout(() => flow(p, o.color || '#8C4FFF', 1), 720);
+
+  if (o.label) {
+    const t = document.createElementNS(SVGNS, 'text');
+    t.setAttribute('x', mx); t.setAttribute('y', my - 8);
+    t.setAttribute('class', 'arrow-label fade');
+    t.textContent = o.label;
+    gArrows.appendChild(t);
+    setTimeout(() => t.classList.add('on'), 450);
+  }
+  await sleep(560);
+}
+
+/* --- clear the stage between scenes --- */
+async function clearStage() {
+  [gGroups, gArrows, gNodes, gFlow].forEach(g => {
+    g.querySelectorAll('*').forEach(e => { e.style.transition='opacity .5s'; e.style.opacity=0; });
+  });
+  titleEl.classList.remove('on');
+  await sleep(520);
+  gGroups.innerHTML = gArrows.innerHTML = gNodes.innerHTML = gFlow.innerHTML = '';
+  arrowPaths.length = 0;
+  for (const k in nodes) delete nodes[k];
+}
+
+/* =========================================================================
+   SCENES — reference architectures as data. Add one = write a builder.
+   ========================================================================= */
+
+async function setTitle(t) {
+  titleEl.textContent = t;
+  titleEl.classList.add('on');
+  await sleep(400);
+}
+
+const SCENES = [
+  /* ---------- Scene 1: Serverless REST API ---------- */
+  async function serverlessApi() {
+    await setTitle('API Serverless de Referência');
+    await say('Deixa comigo. Vou montar uma API serverless — sem servidor pra gerenciar. 👻', 700);
+
+    await say('Todo request entra pela borda global da AWS.');
+    await node('user',  { x: 90,  y: 400, icon:'assets/icons/user.svg',       label:'Usuário' });
+    await node('r53',   { x: 300, y: 400, icon:'assets/icons/route53.svg',    label:'Route 53',    sub:'DNS' });
+    await node('cf',    { x: 510, y: 400, icon:'assets/icons/cloudfront.svg', label:'CloudFront',  sub:'CDN + WAF' });
+    await arrow('user', 'r53', { label:'resolve DNS' });
+    await arrow('r53',  'cf');
+
+    await say('O CloudFront serve o front estático direto do S3.');
+    await node('s3',    { x: 510, y: 190, icon:'assets/icons/s3.svg',         label:'S3',          sub:'site estático' });
+    await arrow('cf',   's3', { bow: 40 });
+
+    await say('E encaminha as chamadas de API pro API Gateway.');
+    await node('apigw', { x: 760, y: 400, icon:'assets/icons/apigw.svg',      label:'API Gateway', sub:'REST/HTTP' });
+    await arrow('cf',   'apigw', { label:'/api/*' });
+
+    await say('Autenticação via Cognito — nada entra sem token.');
+    await node('cog',   { x: 760, y: 620, icon:'assets/icons/cognito.svg',    label:'Cognito',     sub:'JWT' });
+    await arrow('apigw','cog', { color:'#7c3aed', label:'authorizer' });
+
+    await say('A lógica roda em Lambda. Escala de zero a milhares, sozinha.');
+    await node('lambda',{ x: 1010, y: 400, icon:'assets/icons/lambda.svg',    label:'Lambda',      sub:'handler' });
+    await arrow('apigw','lambda', { label:'invoke' });
+
+    await say('E o estado persiste no DynamoDB — pay-per-request.');
+    await node('ddb',   { x: 1260, y: 400, icon:'assets/icons/dynamodb.svg',  label:'DynamoDB',    sub:'NoSQL' });
+    await arrow('lambda','ddb', { label:'get/put' });
+
+    await group('sls', { x: 720, y: 340, w: 780, h: 440, label:'Serverless — escala automática, zero ops', color:'#01A88D' });
+    await say('Pronto! API global, autenticada e serverless. Sem uma única VM. ✨', 1600);
+  },
+
+  /* ---------- Scene 2: 3-tier web app in a VPC ---------- */
+  async function threeTier() {
+    await setTitle('Aplicação Web em 3 Camadas');
+    await say('Agora uma web app clássica, resiliente, dentro de uma VPC. 👻', 700);
+
+    await node('user2', { x: 90,  y: 430, icon:'assets/icons/user.svg',       label:'Usuário' });
+    await node('cf2',   { x: 300, y: 430, icon:'assets/icons/cloudfront.svg', label:'CloudFront', sub:'CDN' });
+    await arrow('user2','cf2');
+
+    await say('Primeiro a fronteira de rede: uma VPC multi-AZ.');
+    await group('vpc', { x: 500, y: 210, w: 1010, h: 620, label:'VPC — 2 Zonas de Disponibilidade', color:'#8C4FFF' });
+
+    await say('Camada pública: um Application Load Balancer distribui o tráfego.');
+    await node('alb',   { x: 560, y: 430, icon:'assets/icons/elb.svg',        label:'ALB', sub:'público' });
+    await arrow('cf2',  'alb');
+
+    await say('Camada de aplicação: EC2 num Auto Scaling Group, em subnets privadas.');
+    await node('ec2a',  { x: 830, y: 300, icon:'assets/icons/ec2.svg',        label:'EC2', sub:'AZ-a' });
+    await node('ec2b',  { x: 830, y: 560, icon:'assets/icons/ec2.svg',        label:'EC2', sub:'AZ-b' });
+    await arrow('alb',  'ec2a');
+    await arrow('alb',  'ec2b');
+
+    await say('Camada de dados: RDS Multi-AZ, com réplica de standby automática.');
+    await node('rds',   { x: 1120, y: 430, icon:'assets/icons/rds.svg',       label:'RDS', sub:'Multi-AZ' });
+    await arrow('ec2a', 'rds');
+    await arrow('ec2b', 'rds');
+
+    await say('Segredos no Secrets Manager, métricas no CloudWatch.');
+    await node('cw',    { x: 1330, y: 300, icon:'assets/icons/cloudwatch.svg', label:'CloudWatch' });
+    await node('sm',    { x: 1330, y: 560, icon:'assets/icons/secrets.svg',    label:'Secrets' });
+    await arrow('ec2a', 'cw', { color:'#7c3aed' });
+    await arrow('ec2b', 'sm', { color:'#7c3aed' });
+
+    await say('Alta disponibilidade em 2 AZs, dados isolados na rede privada. 🔒', 1600);
+  },
+
+  /* ---------- Scene 3: Audit Data Lake (RDS -> Glue -> S3 -> Athena -> QuickSight) ---------- */
+  async function dataLake() {
+    await setTitle('Data Lake de Auditoria');
+    await say('Vou montar um data lake pra auditoria — ETL diário do RDS pro S3. 👻', 700);
+
+    await say('A fonte é um RDS PostgreSQL com os logs de auditoria.');
+    await node('rds',  { x: 120, y: 440, icon:'assets/icons/rds.svg', label:'RDS', sub:'logs auditoria' });
+
+    await say('Um EventBridge dispara o pipeline toda madrugada.');
+    await node('eb',   { x: 380, y: 210, icon:'assets/icons/eventbridge.svg', label:'EventBridge', sub:'cron diário' });
+
+    await say('O Glue faz o ETL: extrai, transforma e converte pra Parquet.');
+    await node('glue', { x: 380, y: 440, icon:'assets/icons/glue.svg', label:'AWS Glue', sub:'ETL' });
+    await arrow('eb', 'glue', { color:'#7c3aed', label:'trigger' });
+    await arrow('rds', 'glue', { label:'extract' });
+
+    await say('O resultado vira Parquet particionado no S3 — barato e durável.');
+    await node('s3',   { x: 660, y: 440, icon:'assets/icons/s3.svg', label:'S3', sub:'Parquet /dt=' });
+    await arrow('glue', 's3', { label:'write' });
+
+    await say('Athena consulta direto no S3 com SQL, sem servidor.');
+    await node('ath',  { x: 940, y: 440, icon:'assets/icons/athena.svg', label:'Athena', sub:'SQL' });
+    await arrow('s3', 'ath', { label:'query' });
+
+    await say('E o QuickSight transforma tudo em dashboards.');
+    await node('qs',   { x: 1220, y: 440, icon:'assets/icons/quicksight.svg', label:'QuickSight', sub:'BI' });
+    await arrow('ath', 'qs');
+
+    await say('Falhas do job caem no CloudWatch e avisam o time.');
+    await node('cw',   { x: 660, y: 700, icon:'assets/icons/cloudwatch.svg', label:'CloudWatch', sub:'alarmes' });
+    await arrow('glue', 'cw', { color:'#7c3aed' });
+
+    await group('lake', { x: 340, y: 360, w: 1080, h: 230, label:'Pipeline serverless — Glue + Athena', color:'#01A88D' });
+    await say('Auditoria consultável, barata e fora do banco de produção. 📊', 1600);
+  },
+
+  /* ---------- Scene 4: Managed Kubernetes on EKS ---------- */
+  async function eksPlatform() {
+    await setTitle('Plataforma EKS');
+    await say('Agora uma plataforma Kubernetes gerenciada com EKS. 👻', 700);
+
+    await node('user', { x: 90,  y: 440, icon:'assets/icons/user.svg',     label:'Usuário' });
+    await node('r53',  { x: 320, y: 440, icon:'assets/icons/route53.svg',  label:'Route 53', sub:'DNS' });
+    await arrow('user', 'r53');
+
+    await say('O tráfego entra por um Load Balancer gerenciado pelo LB Controller.');
+    await node('alb',  { x: 550, y: 440, icon:'assets/icons/elb.svg',      label:'ALB', sub:'ingress' });
+    await arrow('r53', 'alb');
+
+    await say('O control plane do EKS é gerenciado pela AWS — sempre disponível.');
+    await group('vpc', { x: 760, y: 210, w: 760, h: 630, label:'VPC', color:'#8C4FFF' });
+    await node('eks',  { x: 820, y: 440, icon:'assets/icons/eks.svg',      label:'EKS', sub:'control plane' });
+    await arrow('alb', 'eks');
+
+    await say('Os workloads rodam em nodes EC2 e em Fargate serverless.');
+    await node('ec2',  { x: 1080, y: 300, icon:'assets/icons/ec2.svg',     label:'EC2 nodes', sub:'Karpenter' });
+    await node('far',  { x: 1080, y: 580, icon:'assets/icons/fargate.svg', label:'Fargate', sub:'pods' });
+    await arrow('eks', 'ec2');
+    await arrow('eks', 'far');
+
+    await say('As imagens vêm do ECR, o registry privado de contêineres.');
+    await node('ecr',  { x: 820, y: 690, icon:'assets/icons/ecr.svg',      label:'ECR', sub:'imagens' });
+    await arrow('ecr', 'eks', { color:'#7c3aed', label:'pull' });
+
+    await say('E o estado persiste num RDS Multi-AZ.');
+    await node('rds',  { x: 1340, y: 440, icon:'assets/icons/rds.svg',     label:'RDS', sub:'Multi-AZ' });
+    await arrow('ec2', 'rds');
+    await arrow('far', 'rds');
+
+    await say('Kubernetes gerenciado, escalando sozinho com Karpenter. ☸️', 1600);
+  },
+
+  /* ---------- Scene 5: Event-Driven / decoupled ---------- */
+  async function eventDriven() {
+    await setTitle('Arquitetura Orientada a Eventos');
+    await say('Uma arquitetura desacoplada, movida a eventos. 👻', 700);
+
+    await node('api', { x: 120, y: 430, icon:'assets/icons/apigw.svg',       label:'API Gateway', sub:'ingestão' });
+    await say('A API recebe o evento e uma Lambda publica no barramento.');
+    await node('l1',  { x: 380, y: 430, icon:'assets/icons/lambda.svg',      label:'Lambda', sub:'producer' });
+    await arrow('api', 'l1');
+
+    await say('O EventBridge roteia o evento pra quem se inscreveu.');
+    await node('eb',  { x: 640, y: 430, icon:'assets/icons/eventbridge.svg', label:'EventBridge', sub:'event bus' });
+    await arrow('l1', 'eb', { label:'put event' });
+
+    await say('Uma fila SQS absorve picos e garante entrega.');
+    await node('sqs', { x: 920, y: 250, icon:'assets/icons/sqs.svg',         label:'SQS', sub:'buffer' });
+    await arrow('eb', 'sqs');
+
+    await say('Um SNS faz fan-out pra múltiplos assinantes.');
+    await node('sns', { x: 920, y: 610, icon:'assets/icons/sns.svg',         label:'SNS', sub:'fan-out' });
+    await arrow('eb', 'sns');
+
+    await say('A Lambda consumidora processa a fila e grava no DynamoDB.');
+    await node('l2',  { x: 1180, y: 250, icon:'assets/icons/lambda.svg',     label:'Lambda', sub:'consumer' });
+    await node('ddb', { x: 1420, y: 250, icon:'assets/icons/dynamodb.svg',   label:'DynamoDB' });
+    await arrow('sqs', 'l2');
+    await arrow('l2', 'ddb', { label:'put' });
+
+    await say('Fluxos longos? Step Functions orquestra passo a passo.');
+    await node('sfn', { x: 1180, y: 610, icon:'assets/icons/stepfunctions.svg', label:'Step Functions', sub:'orquestração' });
+    await arrow('sns', 'sfn');
+
+    await say('Componentes desacoplados, resilientes e escaláveis. 🔀', 1600);
+  },
+];
+
+/* =========================================================================
+   Autonomous loop — shuffle scenes so it feels like Kiro deciding.
+   ========================================================================= */
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[a[i],a[j]]=[a[j],a[i]];} return a; }
+
+async function run() {
+  let queue = [];
+  while (true) {
+    try {
+      if (queue.length === 0) queue = shuffle([...Array(SCENES.length).keys()]);
+      const idx = queue.shift();
+      await SCENES[idx]();
+      await say('Arquitetura no ar — dados fluindo. ⚡', 300);
+      await powerOn();
+      await say('Deixa eu pensar na próxima arquitetura...', 1100);
+      await clearStage();
+      await sleep(400);
+    } catch (e) {
+      console.error('scene error:', e);
+      try { await say('Ops, recalculando... 👻', 800); await clearStage(); } catch (_) {}
+      await sleep(500);
+    }
+  }
+}
+window.addEventListener('resize', () => {/* ghost repositions on next step */});
+run();
+</script>
+</body>
+</html>

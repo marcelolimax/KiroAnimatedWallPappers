@@ -1,0 +1,13 @@
+# Built app bundle & icon staging
+native/KiroWallpaper.app/
+native/*.iconset/
+
+# Playwright / preview artifacts
+.playwright-mcp/
+preview-*.png
+
+# macOS
+.DS_Store
+
+# Reference images (third-party) — dev only
+assets/reference/
